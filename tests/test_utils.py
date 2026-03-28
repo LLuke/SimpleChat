@@ -55,6 +55,53 @@ class TestLogJson(unittest.TestCase):
         with open(log_file, "r") as f:
             self.assertIn("test", f.read())
 
+    def test_log_rotation_triggers_when_over_limit(self):
+        log_dir = os.path.join(self.temp_dir, "logs")
+        log_file = os.path.join(log_dir, "chat.log")
+        os.makedirs(log_dir, exist_ok=True)
+
+        with (
+            patch("app.LOG_DIR", log_dir),
+            patch("app.LOG_PATH", log_file),
+            patch("app.LOG_MAX_SIZE_MB", 0.0001),
+        ):
+            from app import log_json, rotate_log_if_needed
+
+            log_json({"type": "start", "test": "value1" * 100})
+            self.assertTrue(os.path.exists(log_file))
+            file_size = os.path.getsize(log_file)
+            print(f"File size: {file_size} bytes")
+
+            rotate_log_if_needed()
+
+            rotated_files = [
+                f for f in os.listdir(log_dir) if f.startswith("chat.log.")
+            ]
+            self.assertEqual(len(rotated_files), 1)
+
+            with open(os.path.join(log_dir, rotated_files[0]), "r") as f:
+                content = f.read()
+                self.assertIn("value1", content)
+
+    def test_log_rotation_preserves_new_file(self):
+        log_dir = os.path.join(self.temp_dir, "logs")
+        log_file = os.path.join(log_dir, "chat.log")
+        os.makedirs(log_dir, exist_ok=True)
+
+        with (
+            patch("app.LOG_DIR", log_dir),
+            patch("app.LOG_PATH", log_file),
+            patch("app.LOG_MAX_SIZE_MB", 0.001),
+        ):
+            from app import log_json, rotate_log_if_needed
+
+            rotate_log_if_needed()
+            log_json({"type": "start", "test": "value2"})
+
+            self.assertTrue(os.path.exists(log_file))
+            with open(log_file, "r") as f:
+                self.assertIn("value2", f.read())
+
 
 if __name__ == "__main__":
     unittest.main()

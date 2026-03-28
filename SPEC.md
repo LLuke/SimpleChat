@@ -25,6 +25,7 @@ api_key = "[NONE]"
 [logging]
 log_dir = "logs"
 log_file = "chat.log"
+max_size_mb = 4
 
 [server]
 host = "0.0.0.0"
@@ -41,10 +42,26 @@ When `environ_override = true` (default), these env vars override config.toml va
 | SIMPLECHAT_API_KEY | simplechat | [NONE] |
 | LOGGING_LOG_DIR | logging | logs |
 | LOGGING_LOG_FILE | logging | chat.log |
+| LOGGING_MAX_SIZE_MB | logging | 4 |
 | SERVER_HOST | server | 0.0.0.0 |
 | SERVER_PORT | server | 5000 |
 
 Set `environ_override = false` in config.toml to block all env var overrides.
+
+## Logging
+
+### What is logged
+All communication with the LLM API is logged to `logs/chat.log`:
+- **Request**: URL, headers (API key redacted), payload
+- **Response**: Status code, headers
+- **Stream chunks**: Parsed JSON data and raw lines
+- **Errors**: Connection errors, timeouts, HTTP errors
+- **Completion**: Total chunks received
+
+### Log Rotation
+When the log file exceeds `max_size_mb` (default 4MB), it is automatically rotated:
+- Rotated files are saved with timestamp suffix (e.g., `chat.log.1234567890`)
+- New log entries continue in the original `chat.log` file
 
 ## UI/UX Specification
 

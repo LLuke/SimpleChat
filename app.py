@@ -29,8 +29,24 @@ API_KEY = CONFIG["simplechat"]["api_key"]
 
 LOG_DIR = CONFIG["logging"]["log_dir"]
 LOG_FILE = CONFIG["logging"]["log_file"]
+LOG_MAX_SIZE_MB = CONFIG["logging"].get("max_size_mb", 4)
 
 LOG_PATH = os.path.join(LOG_DIR, LOG_FILE)
+
+
+def rotate_log_if_needed():
+    if os.path.exists(LOG_PATH):
+        size_bytes = os.path.getsize(LOG_PATH)
+        size_mb = size_bytes / (1024 * 1024)
+        if size_mb > LOG_MAX_SIZE_MB:
+            import shutil
+            import time
+
+            timestamp = int(time.time() * 1000)
+            rotated_path = LOG_PATH + f".{timestamp}"
+            shutil.move(LOG_PATH, rotated_path)
+            print(f"[SimpleChat] Log rotated to {rotated_path}")
+
 
 app = Flask(__name__)
 
@@ -46,6 +62,7 @@ print(f"[SimpleChat] Logging to: {LOG_PATH}")
 
 def log_json(data):
     os.makedirs(LOG_DIR, exist_ok=True)
+    rotate_log_if_needed()
     with open(LOG_PATH, "a") as f:
         f.write(json.dumps(data) + "\n")
 
@@ -84,6 +101,19 @@ def chat():
             print(
                 f"[SimpleChat] Payload: model={API_MODEL}, messages_count={len(messages)}"
             )
+
+            log_json(
+                {
+                    "type": "request",
+                    "url": f"{API_BASE_URL}/chat/completions",
+                    "headers": {
+                        k: v if k != "Authorization" else "[REDACTED]"
+                        for k, v in headers.items()
+                    },
+                    "payload": payload,
+                }
+            )
+
             resp = requests.post(
                 f"{API_BASE_URL}/chat/completions",
                 headers=headers,
@@ -92,6 +122,15 @@ def chat():
                 timeout=120,
             )
             print(f"[SimpleChat] Response status: {resp.status_code}")
+
+            log_json(
+                {
+                    "type": "response",
+                    "status_code": resp.status_code,
+                    "headers": dict(resp.headers),
+                }
+            )
+
             log_json(
                 {"type": "start", "model": API_MODEL, "messages_count": len(messages)}
             )

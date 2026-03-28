@@ -37,6 +37,7 @@ DEFAULT_CONFIG = {
     "logging": {
         "log_dir": "logs",
         "log_file": "chat.log",
+        "max_size_mb": 4,
     },
     "server": {
         "host": "0.0.0.0",
