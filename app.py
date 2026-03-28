@@ -60,6 +60,13 @@ def chat():
     data = request.json
     messages = data.get("messages", [])
 
+    if not messages:
+        return Response(
+            f'data: {{"error": "No messages provided"}}\n\n',
+            mimetype="text/event-stream",
+            headers={"Cache-Control": "no-cache", "Connection": "keep-alive"},
+        )
+
     headers = {
         "Authorization": f"Bearer {API_KEY}",
         "Content-Type": "application/json",
@@ -124,7 +131,8 @@ def chat():
                     "detail": str(e),
                 }
             )
-            yield f'data: {{"error": "HTTP {e.response.status_code}: {str(e)}"}}\n\n'
+            status = e.response.status_code if e.response else "Unknown"
+            yield f'data: {{"error": "HTTP {status}: {str(e)}"}}\n\n'
         except Exception as e:
             print(f"[SimpleChat] ERROR: {type(e).__name__}: {e}")
             log_json({"type": "error", "error": type(e).__name__, "detail": str(e)})

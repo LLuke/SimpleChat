@@ -340,6 +340,70 @@ class TestChatRouteWithMock(unittest.TestCase):
         self.assertIn('"also": "valid"', lines[2])
 
     @patch("app.requests.post")
+    def test_chat_http_error_handling(self, mock_post):
+        import requests
+
+        mock_response = MagicMock()
+        mock_response.status_code = 400
+        mock_response.text = "Bad Request"
+        mock_response.raise_for_status = MagicMock(
+            side_effect=requests.exceptions.HTTPError(
+                "400 Bad Request", response=mock_response
+            )
+        )
+        mock_post.return_value = mock_response
+
+        response = self.client.post(
+            "/chat", json={"messages": [{"role": "user", "content": "test"}]}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        data = response.data.decode("utf-8")
+        self.assertIn("error", data)
+        self.assertIn("HTTP 400", data)
+
+    @patch("app.requests.post")
+    def test_chat_http_error_no_response(self, mock_post):
+        import requests
+
+        mock_post.side_effect = requests.exceptions.HTTPError("500 Server Error")
+
+        response = self.client.post(
+            "/chat", json={"messages": [{"role": "user", "content": "test"}]}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        data = response.data.decode("utf-8")
+        self.assertIn("error", data)
+        self.assertIn("HTTP", data)
+
+    @patch("app.requests.post")
+    def test_chat_empty_body_request(self, mock_post):
+        response = self.client.post("/chat", data="", content_type="application/json")
+
+        self.assertEqual(response.status_code, 400)
+
+    @patch("app.requests.post")
+    def test_chat_empty_messages_returns_error(self, mock_post):
+        response = self.client.post("/chat", json={"messages": []})
+
+        self.assertEqual(response.status_code, 200)
+        data = response.data.decode("utf-8")
+        self.assertIn("error", data)
+        self.assertIn("No messages", data)
+        mock_post.assert_not_called()
+
+    @patch("app.requests.post")
+    def test_chat_no_messages_key_returns_error(self, mock_post):
+        response = self.client.post("/chat", json={})
+
+        self.assertEqual(response.status_code, 200)
+        data = response.data.decode("utf-8")
+        self.assertIn("error", data)
+        self.assertIn("No messages", data)
+        mock_post.assert_not_called()
+
+    @patch("app.requests.post")
     def test_chat_connection_error(self, mock_post):
         import requests
 

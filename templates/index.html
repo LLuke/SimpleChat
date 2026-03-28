@@ -274,9 +274,14 @@
 
         async function testConnection() {
             try {
-                const res = await fetch('/chat', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({messages: []}) });
-                statusEl.textContent = 'Ready';
-                statusEl.style.color = '#4ec9b0';
+                const res = await fetch('/chat', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({messages: [{role: 'system', content: 'ping'}]}) });
+                if (res.ok || res.status === 200) {
+                    statusEl.textContent = 'Ready';
+                    statusEl.style.color = '#4ec9b0';
+                } else {
+                    statusEl.textContent = 'Connection failed';
+                    statusEl.style.color = '#f48771';
+                }
             } catch (e) {
                 statusEl.textContent = 'Connection failed';
                 statusEl.style.color = '#f48771';
