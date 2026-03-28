@@ -236,6 +236,51 @@
         .message .reasoning + .reasoning {
             margin-top: 4px;
         }
+
+        .msg-section {
+            margin: 4px 0;
+            padding: 6px 0;
+            border-left: 2px solid #555;
+            padding-left: 10px;
+        }
+
+        .msg-section.thought {
+            border-left-color: #855e42;
+        }
+
+        .msg-section.answer {
+            border-left-color: #569cd6;
+        }
+
+        .msg-section-header, .msg-footer {
+            font-size: 11px;
+            color: #666;
+            font-family: monospace;
+        }
+
+        .msg-section-header {
+            margin-bottom: 4px;
+        }
+
+        .msg-section-content {
+            margin: 6px 0;
+        }
+
+        .msg-section-footer {
+            margin-top: 4px;
+            font-size: 11px;
+            color: #666;
+        }
+
+        .msg-header {
+            font-size: 11px;
+            color: #569cd6;
+            margin-bottom: 4px;
+        }
+
+        .msg-content {
+            margin: 6px 0;
+        }
     </style>
 </head>
 <body>
@@ -271,12 +316,18 @@
         }
 
         statusEl.textContent = `API: {{ api_base }} / {{ api_model }}`;
+        let currentModel = '{{ api_model }}';
 
         async function testConnection() {
             try {
-                const res = await fetch('/chat', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({messages: [{role: 'system', content: 'ping'}]}) });
-                if (res.ok || res.status === 200) {
-                    statusEl.textContent = 'Ready';
+                const baseUrl = '{{ api_base }}'.replace('/v1', '');
+                const res = await fetch(baseUrl + '/v1/models', { method: 'GET' });
+                if (res.ok) {
+                    const data = await res.json();
+                    if (data.data && data.data.length > 0) {
+                        currentModel = data.data[0].id;
+                    }
+                    statusEl.textContent = `Ready (${currentModel})`;
                     statusEl.style.color = '#4ec9b0';
                 } else {
                     statusEl.textContent = 'Connection failed';
@@ -321,8 +372,9 @@
             const empty = chat.querySelector('.empty-state');
             if (empty) empty.remove();
 
-            addMessage('user', text);
-            messages.push({ role: 'user', content: text });
+            const userTimestamp = new Date().toISOString();
+            addMessage('user', text, false, '', userTimestamp);
+            messages.push({ role: 'user', content: text, timestamp: userTimestamp });
 
             const loading = addLoading();
 
@@ -345,6 +397,11 @@
                 let reasoningContent = '';
                 let assistantContent = '';
                 let chunkCount = 0;
+                let responseModel = null;
+                const streamStartTime = Date.now();
+                let thoughtStartTime = null;
+                let answerStartTime = null;
+                let tokensProcessed = 0;
 
                 removeLoading(loading);
                 debug('Creating assistant message element');
@@ -354,13 +411,13 @@
                 while (true) {
                     const { done, value } = await reader.read();
                     if (done) {
-                        statusEl.textContent = `Done (${chunkCount} chunks)`;
+                        statusEl.textContent = `Done (${chunkCount} chunks${responseModel ? ' - ' + responseModel : ''})`;
                         break;
                     }
 
                     chunkCount++;
                     if (chunkCount % 100 === 0) {
-                        statusEl.textContent = `Streaming... ${chunkCount} chunks`;
+                        statusEl.textContent = `Streaming... ${chunkCount} chunks${responseModel ? ' - ' + responseModel : ''}`;
                     }
 
                     const lines = decoder.decode(value).split('\n');
@@ -372,6 +429,11 @@
                             }
                             try {
                                 const json = JSON.parse(data);
+                                if (json.model && !responseModel) {
+                                    responseModel = json.model.split('/').pop();
+                                    currentModel = responseModel;
+                                    statusEl.textContent = `Streaming...${responseModel ? ' ' + responseModel : ''}`;
+                                }
                                 if (!json.choices || json.choices.length === 0) {
                                     continue;
                                 }
@@ -380,14 +442,24 @@
                                 const content = delta?.content || '';
                                 
                                 if (reasoning) {
+                                    if (!thoughtStartTime) thoughtStartTime = new Date().toISOString();
                                     reasoningContent += reasoning;
                                 }
                                 if (content) {
+                                    if (!answerStartTime) answerStartTime = new Date().toISOString();
                                     assistantContent += content;
                                 }
+                                tokensProcessed++;
                                 
                                 if (reasoning || content) {
-                                    assistantMsg.innerHTML = formatMessage(reasoningContent, assistantContent);
+                                    assistantMsg.innerHTML = formatMessage(
+                                        reasoningContent, 
+                                        assistantContent, 
+                                        thoughtStartTime, 
+                                        answerStartTime,
+                                        streamStartTime,
+                                        tokensProcessed
+                                    );
                                     scrollToBottom();
                                 }
                             } catch (e) {
@@ -397,8 +469,22 @@
                     }
                 }
 
-                messages.push({ role: 'assistant', content: assistantContent });
-                statusEl.textContent = 'Ready';
+                const streamEndTime = Date.now();
+                const totalTimeSeconds = Math.round((streamEndTime - streamStartTime) / 1000);
+                const speedTps = (tokensProcessed / totalTimeSeconds).toFixed(1);
+                
+                messages.push({ 
+                    role: 'assistant', 
+                    content: assistantContent,
+                    thoughtStartTime,
+                    answerStartTime,
+                    tokensProcessed,
+                    totalTimeSeconds,
+                    speedTps,
+                    model: responseModel
+                });
+                
+                statusEl.textContent = `Ready${responseModel ? ' (' + responseModel + ')' : ''}`;
             } catch (e) {
                 console.error('[SimpleChat] Fetch error:', e);
                 removeLoading(loading);
@@ -410,7 +496,7 @@
             input.focus();
         }
 
-        function addMessage(role, content, isError = false, errorMsg = '') {
+        function addMessage(role, content, isError = false, errorMsg = '', timestamp = null) {
             const div = document.createElement('div');
             div.className = `message ${role}`;
             div.id = 'msg-' + Date.now();
@@ -418,7 +504,7 @@
                 div.className += ' error';
                 div.textContent = errorMsg || content;
             } else {
-                div.innerHTML = formatMessage('', content);
+                div.innerHTML = formatMessage('', content, null, null, null, null, timestamp);
             }
             chat.appendChild(div);
             scrollToBottom();
@@ -455,20 +541,48 @@
             return div.innerHTML;
         }
 
-        function formatMessage(reasoning, content) {
+        function formatMessage(reasoning, content, thoughtStartTime, answerStartTime, streamStartTime, tokensProcessed, userTimestamp = null) {
             let html = '';
             
-            if (reasoning) {
-                html += `<div class="reasoning">${escapeHtml(reasoning)}</div>`;
-            }
-            if (content) {
-                let text = content;
+            const formatCode = (text) => {
                 text = text.replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
                     return `<pre><code>${escapeHtml(code.trim())}</code></pre>`;
                 });
                 text = text.replace(/`([^`]+)`/g, '<code>$1</code>');
                 text = text.replace(/\n/g, '<br>');
-                html += text;
+                return text;
+            };
+
+            if (userTimestamp) {
+                html += `<div class="msg-header">::: user [${userTimestamp}]</div>`;
+                html += `<div class="msg-content">${formatCode(escapeHtml(content))}</div>`;
+                html += `<div class="msg-footer">:::</div>`;
+            } else if (reasoning || content) {
+                if (thoughtStartTime && reasoning) {
+                    const thoughtEndTime = answerStartTime || new Date().toISOString();
+                    const duration = answerStartTime ? Math.round((new Date(answerStartTime) - new Date(thoughtStartTime)) / 1000) + 's' : '...';
+                    html += `<div class="msg-section thought">`;
+                    html += `<div class="msg-section-header">::: thought-start [${thoughtStartTime}]</div>`;
+                    html += `<div class="msg-section-content">${formatCode(escapeHtml(reasoning))}</div>`;
+                    html += `<div class="msg-section-footer">::: thought-end [${thoughtEndTime}] {duration="${duration}"}</div>`;
+                    html += `</div>`;
+                }
+                
+                if (answerStartTime && content) {
+                    const answerEndTime = new Date().toISOString();
+                    const totalTime = streamStartTime ? Math.round((new Date(answerEndTime) - new Date(streamStartTime)) / 1000) + 's' : '...';
+                    const speed = tokensProcessed && totalTime ? (tokensProcessed / parseInt(totalTime)).toFixed(1) + ' tps' : '...';
+                    html += `<div class="msg-section answer">`;
+                    html += `<div class="msg-section-header">::: answer-start [${answerStartTime}]</div>`;
+                    html += `<div class="msg-section-content">${formatCode(escapeHtml(content))}</div>`;
+                    html += `<div class="msg-section-footer">::: answer-end [${answerEndTime}] {tokens=${tokensProcessed || '...'}, speed="${speed}", total_time="${totalTime}"}</div>`;
+                    html += `</div>`;
+                } else if (content && !answerStartTime) {
+                    html += `<div class="msg-section answer">`;
+                    html += `<div class="msg-section-header">::: answer-start [${streamStartTime ? new Date(streamStartTime).toISOString() : new Date().toISOString()}]</div>`;
+                    html += `<div class="msg-section-content">${formatCode(escapeHtml(content))}</div>`;
+                    html += `</div>`;
+                }
             }
 
             return html;

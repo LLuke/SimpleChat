@@ -1,0 +1,15 @@
+[config]
+environ_override = true
+
+[simplechat]
+api_base_url = "http://127.0.0.1:8001/v1"
+api_model = "test-model"
+api_key = "[NONE]"
+
+[logging]
+log_dir = "logs"
+log_file = "chat.log"
+
+[server]
+host = "127.0.0.1"
+port = 5002
