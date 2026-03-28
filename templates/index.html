@@ -87,6 +87,7 @@
             display: flex;
             flex-direction: column;
             gap: 12px;
+            unicode-bidi: isolate;
         }
 
         .message {
@@ -95,6 +96,7 @@
             border-radius: 8px;
             line-height: 1.5;
             animation: fadeIn 0.2s ease;
+            contain: content;
         }
 
         @keyframes fadeIn {
@@ -132,6 +134,7 @@
             margin: 8px 0;
             overflow-x: auto;
             position: relative;
+            white-space: pre;
         }
 
         .message pre code {
@@ -264,6 +267,8 @@
 
         .msg-section-content {
             margin: 6px 0;
+            white-space: pre-wrap;
+            word-wrap: break-word;
         }
 
         .msg-section-footer {
@@ -280,6 +285,8 @@
 
         .msg-content {
             margin: 6px 0;
+            white-space: pre-wrap;
+            word-wrap: break-word;
         }
     </style>
 </head>
@@ -310,6 +317,51 @@
         const sendBtn = document.getElementById('send');
         const statusEl = document.getElementById('status');
         const debugEl = document.getElementById('debug');
+
+        const UNICODE_STRIP_REGEX = new RegExp(
+            '[\u200b\u200c\u200d\u200e\u200f\ufeff\xad\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\x00-\x08\x0b\x0c\x0e-\x1f]',
+            'g'
+        );
+        const NBSP_REGEX = /\u00A0/g;
+
+        function sanitizeUnicode(text) {
+            if (!text) return '';
+            return text
+                .replace(UNICODE_STRIP_REGEX, '')
+                .replace(NBSP_REGEX, ' ');
+        }
+
+        function escapeHtmlFirst(text) {
+            if (!text) return '';
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        let pendingUpdate = null;
+        let frameRequested = false;
+
+        function throttleDomUpdate(fn) {
+            pendingUpdate = fn;
+            if (!frameRequested) {
+                frameRequested = true;
+                requestAnimationFrame(() => {
+                    frameRequested = false;
+                    if (pendingUpdate) {
+                        pendingUpdate();
+                        pendingUpdate = null;
+                    }
+                });
+            }
+        }
+
+        function flushDomUpdate() {
+            if (pendingUpdate) {
+                pendingUpdate();
+                pendingUpdate = null;
+            }
+            frameRequested = false;
+        }
 
         function debug(msg) {
             console.log('[SimpleChat]', msg);
@@ -373,8 +425,9 @@
             if (empty) empty.remove();
 
             const userTimestamp = new Date().toISOString();
-            addMessage('user', text, false, '', userTimestamp);
-            messages.push({ role: 'user', content: text, timestamp: userTimestamp });
+            const sanitizedText = sanitizeUnicode(text);
+            addMessage('user', sanitizedText, false, '', userTimestamp);
+            messages.push({ role: 'user', content: sanitizedText, timestamp: userTimestamp });
 
             const loading = addLoading();
 
@@ -402,6 +455,7 @@
                 let thoughtStartTime = null;
                 let answerStartTime = null;
                 let tokensProcessed = 0;
+                let hasContentUpdate = false;
 
                 removeLoading(loading);
                 debug('Creating assistant message element');
@@ -411,6 +465,9 @@
                 while (true) {
                     const { done, value } = await reader.read();
                     if (done) {
+                        if (hasContentUpdate) {
+                            flushDomUpdate();
+                        }
                         statusEl.textContent = `Done (${chunkCount} chunks${responseModel ? ' - ' + responseModel : ''})`;
                         break;
                     }
@@ -452,15 +509,18 @@
                                 tokensProcessed++;
                                 
                                 if (reasoning || content) {
-                                    assistantMsg.innerHTML = formatMessage(
-                                        reasoningContent, 
-                                        assistantContent, 
-                                        thoughtStartTime, 
-                                        answerStartTime,
-                                        streamStartTime,
-                                        tokensProcessed
-                                    );
-                                    scrollToBottom();
+                                    hasContentUpdate = true;
+                                    throttleDomUpdate(() => {
+                                        assistantMsg.innerHTML = formatMessage(
+                                            sanitizeUnicode(reasoningContent), 
+                                            sanitizeUnicode(assistantContent), 
+                                            thoughtStartTime, 
+                                            answerStartTime,
+                                            streamStartTime,
+                                            tokensProcessed
+                                        );
+                                        scrollToBottom();
+                                    });
                                 }
                             } catch (e) {
                                 debug(`ERROR: ${e.message}, data: ${data.substring(0, 100)}`);
@@ -538,18 +598,47 @@
         function formatMessage(reasoning, content, thoughtStartTime, answerStartTime, streamStartTime, tokensProcessed, userTimestamp = null) {
             let html = '';
             
-            const formatCode = (text) => {
-                text = text.replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
-                    return `<pre><code>${escapeHtml(code.trim())}</code></pre>`;
-                });
-                text = text.replace(/`([^`]+)`/g, '<code>$1</code>');
-                text = text.replace(/\n/g, '<br>');
-                return text;
+            const escapeFirst = (text) => {
+                const div = document.createElement('div');
+                div.textContent = text;
+                return div.innerHTML;
+            };
+
+            const countBackticks = (text) => {
+                const matches = text.match(/`+/g);
+                return matches ? matches.reduce((sum, m) => sum + m.length, 0) : 0;
+            };
+
+            const processContent = (text) => {
+                if (!text) return '';
+                
+                const escaped = escapeFirst(text);
+                const parts = escaped.split(/(```)/g);
+                
+                let result = '';
+                let inCode = false;
+                for (const part of parts) {
+                    if (part === '```') {
+                        if (inCode) {
+                            result += '</code></pre>```';
+                        } else {
+                            result += '```<pre><code>';
+                        }
+                        inCode = !inCode;
+                        continue;
+                    }
+                    if (inCode) {
+                        result += part;
+                    } else {
+                        result += part.replace(/`([^`]+)`/g, '<code>$1</code>');
+                    }
+                }
+                return result;
             };
 
             if (userTimestamp) {
                 html += `<div class="msg-header">::: user [${userTimestamp}]</div>`;
-                html += `<div class="msg-content">${formatCode(content)}</div>`;
+                html += `<div class="msg-content">${processContent(content)}</div>`;
                 html += `<div class="msg-footer">:::</div>`;
             } else if (reasoning || content) {
                 if (thoughtStartTime && reasoning) {
@@ -557,7 +646,7 @@
                     const duration = answerStartTime ? Math.round((new Date(answerStartTime) - new Date(thoughtStartTime)) / 1000) + 's' : '...';
                     html += `<div class="msg-section thought">`;
                     html += `<div class="msg-section-header">::: thought-start [${thoughtStartTime}]</div>`;
-                    html += `<div class="msg-section-content">${formatCode(reasoning)}</div>`;
+                    html += `<div class="msg-section-content">${processContent(reasoning)}</div>`;
                     html += `<div class="msg-section-footer">::: thought-end [${thoughtEndTime}] {duration="${duration}"}</div>`;
                     html += `</div>`;
                 }
@@ -568,13 +657,13 @@
                     const speed = tokensProcessed && totalTime ? (tokensProcessed / parseInt(totalTime)).toFixed(1) + ' tps' : '...';
                     html += `<div class="msg-section answer">`;
                     html += `<div class="msg-section-header">::: answer-start [${answerStartTime}]</div>`;
-                    html += `<div class="msg-section-content">${formatCode(content)}</div>`;
+                    html += `<div class="msg-section-content">${processContent(content)}</div>`;
                     html += `<div class="msg-section-footer">::: answer-end [${answerEndTime}] {tokens=${tokensProcessed || '...'}, speed="${speed}", total_time="${totalTime}"}</div>`;
                     html += `</div>`;
                 } else if (content && !answerStartTime) {
                     html += `<div class="msg-section answer">`;
                     html += `<div class="msg-section-header">::: answer-start [${streamStartTime ? new Date(streamStartTime).toISOString() : new Date().toISOString()}]</div>`;
-                    html += `<div class="msg-section-content">${formatCode(content)}</div>`;
+                    html += `<div class="msg-section-content">${processContent(content)}</div>`;
                     html += `</div>`;
                 }
             }

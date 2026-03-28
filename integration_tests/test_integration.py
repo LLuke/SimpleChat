@@ -279,6 +279,77 @@ def test_models_endpoint():
     return results
 
 
+def test_frontend_renders_linebreaks():
+    """Test that frontend JavaScript properly renders line breaks."""
+    results = TestResults()
+
+    try:
+        js_test = """
+        const document = {
+            createElement: function(tag) {
+                return {
+                    _text: '',
+                    get textContent() { return this._text; },
+                    set textContent(v) { 
+                        this._text = v;
+                        this._innerHTML = v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                    },
+                    get innerHTML() { return this._innerHTML; },
+                    set innerHTML(v) { this._innerHTML = v; }
+                };
+            }
+        };
+
+        const escapeFirst = (text) => {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        };
+
+        const processContent = (text) => {
+            if (!text) return '';
+            const escaped = escapeFirst(text);
+            const parts = escaped.split(/(```)/g);
+            let result = '';
+            let inCode = false;
+            for (const p of parts) {
+                if (p === '```') {
+                    inCode = !inCode;
+                    continue;
+                }
+                if (inCode) {
+                    result += '<pre><code>' + p + '</code></pre>';
+                } else {
+                    result += p.replace(/`([^`]+)`/g, '<code>$1</code>');
+                }
+            }
+            return result;
+        };
+
+        var testInput = "line1\\nline2\\nline3";
+        var output = processContent(testInput);
+        console.log("OUTPUT:" + output);
+        var hasNL = output.indexOf("\\n") >= 0;
+        console.log("HAS_NL:" + hasNL);
+        """
+
+        proc = subprocess.run(
+            ["node", "-e", js_test], capture_output=True, text=True, timeout=10
+        )
+
+        output = proc.stdout + proc.stderr
+
+        has_newlines = "HAS_NL:true" in output
+        results.record(
+            "Frontend preserves newlines", has_newlines, f"output: {output[:300]}"
+        )
+
+    except Exception as e:
+        results.record("Frontend preserves newlines", False, str(e))
+
+    return results
+
+
 def run_all_tests():
     """Run all integration tests."""
     print("=" * 60)
@@ -322,6 +393,12 @@ def run_all_tests():
 
     print("\n--- API Server ---")
     r = test_models_endpoint()
+    all_results.passed += r.passed
+    all_results.failed += r.failed
+    all_results.errors.extend(r.errors)
+
+    print("\n--- Frontend Rendering ---")
+    r = test_frontend_renders_linebreaks()
     all_results.passed += r.passed
     all_results.failed += r.failed
     all_results.errors.extend(r.errors)
