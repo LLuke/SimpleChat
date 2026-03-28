@@ -3,7 +3,24 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>CodeChat</title>
+    <!--
+        SimpleChat - A simple chat interface for openai compatible API interface.
+        Copyright (C) 2026  SimpleChat Contributors
+        
+        This program is free software: you can redistribute it and/or modify
+        it under the terms of the GNU Affero General Public License as published by
+        the Free Software Foundation, either version 3 of the License, or
+        (at your option) any later version.
+        
+        This program is distributed in the hope that it will be useful,
+        but WITHOUT ANY WARRANTY; without even the implied warranty of
+        MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+        GNU Affero General Public License for more details.
+        
+        You should have received a copy of the GNU Affero General Public License
+        along with this program.  If not, see <https://www.gnu.org/licenses/>.
+    -->
+    <title>SimpleChat</title>
     <style>
         * {
             margin: 0;
@@ -224,18 +241,18 @@
 <body>
     <header>
         <div>
-            <h1>CodeChat</h1>
+            <h1>SimpleChat</h1>
             <span id="status" style="font-size: 11px; color: #666;"></span>
         </div>
         <button onclick="clearChat()">Clear</button>
     </header>
 
     <div id="chat">
-        <div class="empty-state">Ask a coding question...</div>
+        <div class="empty-state">Start chat...</div>
     </div>
 
     <div id="input-area">
-        <textarea id="input" placeholder="Ask a coding question..." rows="1"></textarea>
+        <textarea id="input" placeholder="Start chat..." rows="1"></textarea>
         <button id="send" onclick="sendMessage()">Send</button>
     </div>
 
@@ -250,7 +267,7 @@
         const debugEl = document.getElementById('debug');
 
         function debug(msg) {
-            console.log('[CodeChat]', msg);
+            console.log('[SimpleChat]', msg);
         }
 
         statusEl.textContent = `API: {{ api_base }} / {{ api_model }}`;
@@ -281,7 +298,7 @@
 
         function clearChat() {
             messages = [];
-            chat.innerHTML = '<div class="empty-state">Ask a coding question...</div>';
+            chat.innerHTML = '<div class="empty-state">Start chat...</div>';
         }
 
         async function sendMessage() {
@@ -378,7 +395,7 @@
                 messages.push({ role: 'assistant', content: assistantContent });
                 statusEl.textContent = 'Ready';
             } catch (e) {
-                console.error('[CodeChat] Fetch error:', e);
+                console.error('[SimpleChat] Fetch error:', e);
                 removeLoading(loading);
                 addMessage('assistant', '', true, e.message);
                 statusEl.textContent = 'Error: ' + e.message;

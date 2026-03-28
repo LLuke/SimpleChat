@@ -1,28 +1,52 @@
+# SimpleChat - A simple chat interface for openai compatible API interface
+# Copyright (C) 2024  SimpleChat Contributors
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 import os
 import json
 import requests
 from flask import Flask, render_template, request, Response, stream_with_context
 
+from config import CONFIG
+
+# Configuration: defaults -> config.toml -> environment variables
+# Environment variable overrides only apply when environ_override=true in config.toml
+API_BASE_URL = CONFIG["simplechat"]["api_base_url"]
+API_MODEL = CONFIG["simplechat"]["api_model"]
+API_KEY = CONFIG["simplechat"]["api_key"]
+
+LOG_DIR = CONFIG["logging"]["log_dir"]
+LOG_FILE = CONFIG["logging"]["log_file"]
+
+LOG_PATH = os.path.join(LOG_DIR, LOG_FILE)
+
 app = Flask(__name__)
 
-API_BASE_URL = os.environ.get("API_BASE_URL", "http://localhost:8000/v1")
-API_MODEL = os.environ.get("API_MODEL", "MiniMaxAI/MiniMax-M2.5")
-API_KEY = os.environ.get("API_KEY", "[NONE]")
-
-LOG_FILE = os.environ.get("LOG_FILE", "chat.log")
-
-print(f"[CodeChat] API_BASE_URL: {API_BASE_URL}")
-print(f"[CodeChat] API_MODEL: {API_MODEL}")
+print(f"[SimpleChat] API_BASE_URL: {API_BASE_URL}")
+print(f"[SimpleChat] API_MODEL: {API_MODEL}")
 print(
-    f"[CodeChat] API_KEY: {API_KEY[:10]}..."
+    f"[SimpleChat] API_KEY: {API_KEY[:10]}..."
     if len(API_KEY) > 10
-    else f"[CodeChat] API_KEY: {API_KEY}"
+    else f"[SimpleChat] API_KEY: {API_KEY}"
 )
-print(f"[CodeChat] Logging to: {LOG_FILE}")
+print(f"[SimpleChat] Logging to: {LOG_PATH}")
 
 
 def log_json(data):
-    with open(LOG_FILE, "a") as f:
+    os.makedirs(LOG_DIR, exist_ok=True)
+    with open(LOG_PATH, "a") as f:
         f.write(json.dumps(data) + "\n")
 
 
@@ -49,9 +73,9 @@ def chat():
 
     def generate():
         try:
-            print(f"[CodeChat] Sending request to {API_BASE_URL}/chat/completions")
+            print(f"[SimpleChat] Sending request to {API_BASE_URL}/chat/completions")
             print(
-                f"[CodeChat] Payload: model={API_MODEL}, messages_count={len(messages)}"
+                f"[SimpleChat] Payload: model={API_MODEL}, messages_count={len(messages)}"
             )
             resp = requests.post(
                 f"{API_BASE_URL}/chat/completions",
@@ -60,7 +84,7 @@ def chat():
                 stream=True,
                 timeout=120,
             )
-            print(f"[CodeChat] Response status: {resp.status_code}")
+            print(f"[SimpleChat] Response status: {resp.status_code}")
             log_json(
                 {"type": "start", "model": API_MODEL, "messages_count": len(messages)}
             )
@@ -77,21 +101,21 @@ def chat():
                         except:
                             log_json({"chunk": chunk_count, "raw": line})
                     if line.startswith("data: "):
-                        yield line + "\n"
+                        yield line + "\n\n"
             log_json({"type": "complete", "total_chunks": chunk_count})
-            print(f"[CodeChat] Stream complete, total chunks: {chunk_count}")
+            print(f"[SimpleChat] Stream complete, total chunks: {chunk_count}")
         except requests.exceptions.ConnectionError as e:
-            print(f"[CodeChat] ERROR: Connection failed - {e}")
-            print(f"[CodeChat] ERROR: Could not connect to {API_BASE_URL}")
+            print(f"[SimpleChat] ERROR: Connection failed - {e}")
+            print(f"[SimpleChat] ERROR: Could not connect to {API_BASE_URL}")
             log_json({"type": "error", "error": "Connection failed", "detail": str(e)})
             yield f'data: {{"error": "Connection failed: {API_BASE_URL} - {str(e)}"}}\n\n'
         except requests.exceptions.Timeout as e:
-            print(f"[CodeChat] ERROR: Timeout - {e}")
+            print(f"[SimpleChat] ERROR: Timeout - {e}")
             log_json({"type": "error", "error": "Timeout", "detail": str(e)})
             yield f'data: {{"error": "Timeout: {str(e)}"}}\n\n'
         except requests.exceptions.HTTPError as e:
-            print(f"[CodeChat] HTTP Error: {e}")
-            print(f"[CodeChat] Response: {e.response.text if e.response else 'None'}")
+            print(f"[SimpleChat] HTTP Error: {e}")
+            print(f"[SimpleChat] Response: {e.response.text if e.response else 'None'}")
             log_json(
                 {
                     "type": "error",
@@ -102,7 +126,7 @@ def chat():
             )
             yield f'data: {{"error": "HTTP {e.response.status_code}: {str(e)}"}}\n\n'
         except Exception as e:
-            print(f"[CodeChat] ERROR: {type(e).__name__}: {e}")
+            print(f"[SimpleChat] ERROR: {type(e).__name__}: {e}")
             log_json({"type": "error", "error": type(e).__name__, "detail": str(e)})
             yield f'data: {{"error": "{str(e)}"}}\n\n'
 
@@ -117,4 +141,6 @@ def chat():
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    host = CONFIG["server"]["host"]
+    port = CONFIG["server"]["port"]
+    app.run(host=host, port=port, debug=True)

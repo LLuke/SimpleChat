@@ -1,10 +1,50 @@
-# Coding Chat Interface Specification
+# SimpleChat Specification
 
 ## Project Overview
-- **Project name**: CodeChat
+- **Project name**: SimpleChat
 - **Type**: Web application (Python + minimal JS)
-- **Core functionality**: Simple chat interface for coding questions using OpenAI-compatible API
+- **Core functionality**: Simple chat interface for OpenAI-compatible API
 - **Target users**: Developers
+
+## Configuration
+
+### config.toml
+All settings are configured in `config.toml`:
+
+```toml
+# Enable environment variable overrides for debugging/testing.
+# Set to false in production to prevent unintended config changes.
+[config]
+environ_override = true
+
+[simplechat]
+api_base_url = "http://localhost:8000/v1"
+api_model = "MiniMaxAI/MiniMax-M2.5"
+api_key = "[NONE]"
+
+[logging]
+log_dir = "logs"
+log_file = "chat.log"
+
+[server]
+host = "0.0.0.0"
+port = 5000
+```
+
+### Environment Variables
+When `environ_override = true` (default), these env vars override config.toml values:
+
+| Variable | Section | Default |
+|----------|---------|---------|
+| SIMPLECHAT_API_BASE_URL | simplechat | http://localhost:8000/v1 |
+| SIMPLECHAT_API_MODEL | simplechat | MiniMaxAI/MiniMax-M2.5 |
+| SIMPLECHAT_API_KEY | simplechat | [NONE] |
+| LOGGING_LOG_DIR | logging | logs |
+| LOGGING_LOG_FILE | logging | chat.log |
+| SERVER_HOST | server | 0.0.0.0 |
+| SERVER_PORT | server | 5000 |
+
+Set `environ_override = false` in config.toml to block all env var overrides.
 
 ## UI/UX Specification
 
@@ -42,7 +82,7 @@
 2. Display streaming responses
 3. Code block rendering with markdown-style formatting
 4. Auto-scroll to latest message
-5. Configurable API endpoint/model via environment variables
+5. Configurable API via config.toml or environment variables
 
 ### User Interactions
 - Type message in input, press Enter or click Send
@@ -50,19 +90,19 @@
 - Clear chat button in header
 
 ### API Configuration
-- `API_BASE_URL`: Default `http://localhost:8000/v1`
-- `API_MODEL`: Default `qwen2.5-coder-14b-instruct`
-- `API_KEY`: Default `EMPTY` (for local models)
+- Uses `config.toml` with environment variable overrides
 
 ## Technical Stack
 - Backend: Flask + Flask-SSE for streaming
 - Frontend: Vanilla HTML/CSS/JS (no frameworks)
 - API: OpenAI-compatible `/v1/chat/completions`
+- Config: TOML file with env var override support
 
 ## Acceptance Criteria
-- [ ] Chat loads and displays empty state
-- [ ] Can send messages and receive responses
-- [ ] Streaming works (response appears incrementally)
-- [ ] Code blocks render properly
-- [ ] Configurable via environment variables
-- [ ] No external JS dependencies (only vanilla JS)
+- [x] Chat loads and displays empty state
+- [x] Can send messages and receive responses
+- [x] Streaming works (response appears incrementally)
+- [x] Code blocks render properly
+- [x] Configurable via config.toml
+- [x] Environment variables override config (when enabled)
+- [x] No external JS dependencies (only vanilla JS)
