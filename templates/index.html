@@ -341,7 +341,7 @@
         testConnection();
 
         input.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                 e.preventDefault();
                 sendMessage();
             }
@@ -529,12 +529,6 @@
         }
 
         function escapeHtml(text) {
-            const div = document.createElement('div');
-            div.textContent = text;
-            return div.innerHTML;
-        }
-
-        function escapeHtml(text) {
             if (!text) return '';
             const div = document.createElement('div');
             div.textContent = text;
@@ -555,7 +549,7 @@
 
             if (userTimestamp) {
                 html += `<div class="msg-header">::: user [${userTimestamp}]</div>`;
-                html += `<div class="msg-content">${formatCode(escapeHtml(content))}</div>`;
+                html += `<div class="msg-content">${formatCode(content)}</div>`;
                 html += `<div class="msg-footer">:::</div>`;
             } else if (reasoning || content) {
                 if (thoughtStartTime && reasoning) {
@@ -563,7 +557,7 @@
                     const duration = answerStartTime ? Math.round((new Date(answerStartTime) - new Date(thoughtStartTime)) / 1000) + 's' : '...';
                     html += `<div class="msg-section thought">`;
                     html += `<div class="msg-section-header">::: thought-start [${thoughtStartTime}]</div>`;
-                    html += `<div class="msg-section-content">${formatCode(escapeHtml(reasoning))}</div>`;
+                    html += `<div class="msg-section-content">${formatCode(reasoning)}</div>`;
                     html += `<div class="msg-section-footer">::: thought-end [${thoughtEndTime}] {duration="${duration}"}</div>`;
                     html += `</div>`;
                 }
@@ -574,13 +568,13 @@
                     const speed = tokensProcessed && totalTime ? (tokensProcessed / parseInt(totalTime)).toFixed(1) + ' tps' : '...';
                     html += `<div class="msg-section answer">`;
                     html += `<div class="msg-section-header">::: answer-start [${answerStartTime}]</div>`;
-                    html += `<div class="msg-section-content">${formatCode(escapeHtml(content))}</div>`;
+                    html += `<div class="msg-section-content">${formatCode(content)}</div>`;
                     html += `<div class="msg-section-footer">::: answer-end [${answerEndTime}] {tokens=${tokensProcessed || '...'}, speed="${speed}", total_time="${totalTime}"}</div>`;
                     html += `</div>`;
                 } else if (content && !answerStartTime) {
                     html += `<div class="msg-section answer">`;
                     html += `<div class="msg-section-header">::: answer-start [${streamStartTime ? new Date(streamStartTime).toISOString() : new Date().toISOString()}]</div>`;
-                    html += `<div class="msg-section-content">${formatCode(escapeHtml(content))}</div>`;
+                    html += `<div class="msg-section-content">${formatCode(content)}</div>`;
                     html += `</div>`;
                 }
             }
