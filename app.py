@@ -26,6 +26,11 @@ from config import CONFIG
 _api_base_url = CONFIG["simplechat"]["api_base_url"]
 _api_model = CONFIG["simplechat"]["api_model"]
 _api_key = CONFIG["simplechat"]["api_key"]
+_request_timeout = CONFIG["simplechat"].get("request_timeout", 120)
+
+
+def get_request_timeout():
+    return _request_timeout
 
 
 def get_api_base_url():
@@ -100,10 +105,43 @@ print(f"[SimpleChat] Logging to: {LOG_PATH}")
 
 
 def log_json(data):
-    os.makedirs(LOG_DIR, exist_ok=True)
-    rotate_log_if_needed()
-    with open(LOG_PATH, "a") as f:
-        f.write(json.dumps(data) + "\n")
+    try:
+        json_str = json.dumps(data)
+    except Exception:
+        json_str = json.dumps({"type": "log_error", "data": str(data)[:500]})
+    try:
+        os.makedirs(LOG_DIR, exist_ok=True)
+        rotate_log_if_needed()
+        with open(LOG_PATH, "a") as f:
+            f.write(json_str + "\n")
+    except Exception:
+        pass
+
+
+def safe_headers(headers):
+    if headers is None:
+        return {}
+    try:
+        return dict(headers)
+    except Exception:
+        return {str(k): str(v) for k, v in headers.items()}
+
+
+def http_version(resp):
+    try:
+        v = getattr(getattr(resp, "raw", None), "version", None)
+        if v == 11:
+            return "HTTP/1.1"
+        elif v == 20:
+            return "HTTP/2"
+        elif v:
+            return f"HTTP/{v}"
+    except Exception:
+        pass
+    return "HTTP/1.1"
+
+
+REQUEST_PROTOCOL = "requests-default"
 
 
 @app.route("/")
@@ -145,10 +183,15 @@ def chat():
                 f"[SimpleChat] Payload: model={get_api_model()}, messages_count={len(messages)}"
             )
 
+            request_url = f"{get_api_base_url()}/chat/completions"
             log_json(
                 {
                     "type": "request",
-                    "url": f"{get_api_base_url()}/chat/completions",
+                    "http": {
+                        "method": "POST",
+                        "url": request_url,
+                        "version": REQUEST_PROTOCOL,
+                    },
                     "headers": {
                         k: v if k != "Authorization" else "[REDACTED]"
                         for k, v in headers.items()
@@ -162,15 +205,19 @@ def chat():
                 headers=headers,
                 json=payload,
                 stream=True,
-                timeout=120,
+                timeout=get_request_timeout(),
             )
             print(f"[SimpleChat] Response status: {resp.status_code}")
 
             log_json(
                 {
                     "type": "response",
-                    "status_code": resp.status_code,
-                    "headers": dict(resp.headers),
+                    "http": {
+                        "version": http_version(resp),
+                        "status_code": resp.status_code,
+                        "reason": resp.reason,
+                    },
+                    "headers": safe_headers(resp.headers),
                 }
             )
 
@@ -251,6 +298,7 @@ def get_config():
         {
             "api_base_url": get_api_base_url(),
             "api_model": get_api_model(),
+            "request_timeout": get_request_timeout(),
         }
     )
 
@@ -322,27 +370,63 @@ def list_models():
     log_json({"type": "models", "action": "fetch", "url": validated_url})
 
     try:
+        request_headers = (
+            {"Authorization": f"Bearer {key}"} if key and key != "[NONE]" else {}
+        )
+        request_url = f"{validated_url}/models"
+        log_json(
+            {
+                "type": "models",
+                "action": "fetch",
+                "http": {
+                    "method": "GET",
+                    "url": request_url,
+                    "version": REQUEST_PROTOCOL,
+                },
+                "headers": {
+                    k: v if k != "Authorization" else "[REDACTED]"
+                    for k, v in request_headers.items()
+                },
+            }
+        )
+
         resp = requests.get(
-            f"{validated_url}/models",
-            headers={"Authorization": f"Bearer {key}"}
-            if key and key != "[NONE]"
-            else {},
+            request_url,
+            headers=request_headers,
             timeout=10,
         )
         if resp.status_code == 200:
             data = resp.json()
             full_models = []
             model_ids = []
-            if "data" in data:
-                for item in data["data"]:
-                    if isinstance(item, dict) and "id" in item:
-                        model_ids.append(item["id"])
-                        full_models.append(item)
+
+            items = []
+            if isinstance(data, list):
+                items = data
+            elif "data" in data:
+                items = data["data"]
+            elif "models" in data:
+                items = data["models"]
+
+            for item in items:
+                if isinstance(item, str):
+                    model_ids.append(item)
+                    full_models.append({"id": item})
+                elif isinstance(item, dict) and "id" in item:
+                    model_ids.append(item["id"])
+                    full_models.append(item)
+
             print(f"[SimpleChat] Found {len(model_ids)} models: {model_ids}")
             log_json(
                 {
                     "type": "models",
                     "action": "success",
+                    "http": {
+                        "version": http_version(resp),
+                        "status_code": resp.status_code,
+                        "reason": resp.reason,
+                    },
+                    "headers": safe_headers(resp.headers),
                     "count": len(model_ids),
                     "models": model_ids,
                     "response": data,
@@ -351,7 +435,18 @@ def list_models():
             return json.dumps({"models": model_ids, "response": {"data": full_models}})
         else:
             print(f"[SimpleChat] Failed to fetch models: HTTP {resp.status_code}")
-            log_json({"type": "models", "action": "error", "status": resp.status_code})
+            log_json(
+                {
+                    "type": "models",
+                    "action": "error",
+                    "http": {
+                        "version": http_version(resp),
+                        "status_code": resp.status_code,
+                        "reason": resp.reason,
+                    },
+                    "headers": safe_headers(resp.headers),
+                }
+            )
             return json.dumps({"error": f"HTTP {resp.status_code}"}), resp.status_code
     except requests.exceptions.Timeout:
         print(f"[SimpleChat] Model fetch timeout")

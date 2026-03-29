@@ -21,6 +21,7 @@ environ_override = true
 api_base_url = "https://openrouter.ai/api/v1"
 api_model = "openrouter/free"
 api_key = "[NONE]"
+request_timeout = 120
 
 [logging]
 log_dir = "logs"
@@ -40,6 +41,7 @@ When `environ_override = true` (default), these env vars override config.toml va
 | SIMPLECHAT_API_BASE_URL | simplechat | https://openrouter.ai/api/v1 |
 | SIMPLECHAT_API_MODEL | simplechat | openrouter/free |
 | SIMPLECHAT_API_KEY | simplechat | [NONE] |
+| SIMPLECHAT_REQUEST_TIMEOUT | simplechat | 120 |
 | LOGGING_LOG_DIR | logging | logs |
 | LOGGING_LOG_FILE | logging | chat.log |
 | LOGGING_MAX_SIZE_MB | logging | 4 |
@@ -47,6 +49,21 @@ When `environ_override = true` (default), these env vars override config.toml va
 | SERVER_PORT | server | 5000 |
 
 Set `environ_override = false` in config.toml to block all env var overrides.
+
+## Timeout Settings
+
+### Backend Timeout (`request_timeout`)
+- **Default**: 120 seconds
+- **Config**: `config.toml` -> `simplechat.request_timeout`
+- **Env var**: `SIMPLECHAT_REQUEST_TIMEOUT`
+- **Purpose**: Controls how long the backend waits for API responses
+
+### Frontend Timeout
+- **Default**: Matches backend timeout (loaded from `/config` endpoint)
+- **Purpose**: Client-side timeout to prevent UI hangs if backend hangs
+- When triggered, displays "Client timeout (Xs)" error in the UI
+
+If the frontend timeout is shorter than backend, the frontend will abort the request first.
 
 ## Logging
 

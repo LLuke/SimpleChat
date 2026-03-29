@@ -33,6 +33,7 @@ DEFAULT_CONFIG = {
         "api_base_url": "https://openrouter.ai/api/v1",
         "api_model": "openrouter/free",
         "api_key": "[NONE]",
+        "request_timeout": 120,
     },
     "logging": {
         "log_dir": "logs",

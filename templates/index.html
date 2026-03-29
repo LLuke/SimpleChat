@@ -588,6 +588,8 @@
             }
         }
 
+        let requestTimeoutMs = 120000;
+
         async function loadConfig() {
             try {
                 const resp = await fetch('/config');
@@ -600,6 +602,9 @@
                     opt.textContent = data.api_model;
                     settingsModel.appendChild(opt);
                     settingsModel.value = data.api_model;
+                }
+                if (data.request_timeout) {
+                    requestTimeoutMs = data.request_timeout * 1000;
                 }
                 await fetchModels();
             } catch (e) {
@@ -967,12 +972,15 @@
 
             try {
                 statusEl.textContent = 'Connecting...';
-                const response = await fetch('/chat', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ messages }),
-                    signal: currentController.signal
-                });
+                const response = await Promise.race([
+                    fetch('/chat', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ messages }),
+                        signal: currentController.signal
+                    }),
+                    new Promise((_, reject) => setTimeout(() => reject(new Error('Client timeout (' + (requestTimeoutMs/1000) + 's)')), requestTimeoutMs))
+                ]);
 
                 if (!response.ok) {
                     throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -1020,6 +1028,27 @@
                             }
                             try {
                                 const json = JSON.parse(data);
+                                if (json.error) {
+                                    const errorText = json.error;
+                                    const isRateLimited = errorText.includes('429') || errorText.includes('Too Many Requests');
+                                    const isTimeout = errorText.includes('Timeout') || errorText.includes('timeout');
+                                    removeLoading(loading);
+                                    if (isRateLimited) {
+                                        statusEl.textContent = 'Rate Limited: ' + currentModel;
+                                        statusEl.style.color = '#ce9178';
+                                        addMessage('assistant', '', true, 'Rate Limited: ' + currentModel);
+                                    } else if (isTimeout) {
+                                        statusEl.textContent = 'Timeout';
+                                        statusEl.style.color = '#ce9178';
+                                        addMessage('assistant', '', true, errorText);
+                                    } else {
+                                        statusEl.textContent = 'Error';
+                                        statusEl.style.color = '#f48771';
+                                        addMessage('assistant', '', true, errorText);
+                                    }
+                                    sendBtn.disabled = false;
+                                    return;
+                                }
                                 if (json.model && !responseModel) {
                                     responseModel = json.model.split('/').pop();
                                     currentModel = responseModel;
@@ -1086,8 +1115,8 @@
                 let errorMsg = e.message;
                 let rateLimited = errorMsg.includes('429');
                 if (rateLimited) {
-                    errorMsg = 'Rate Limited (429)';
-                    statusEl.textContent = 'Rate Limited';
+                    errorMsg = 'Rate Limited: ' + currentModel;
+                    statusEl.textContent = 'Rate Limited: ' + currentModel;
                     statusEl.style.color = '#ce9178';
                 } else {
                     statusEl.textContent = 'Error: ' + errorMsg;
