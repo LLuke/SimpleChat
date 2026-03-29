@@ -16,11 +16,9 @@ class TestConfig(unittest.TestCase):
         from config import DEFAULT_CONFIG
 
         self.assertEqual(
-            DEFAULT_CONFIG["simplechat"]["api_base_url"], "http://localhost:8000/v1"
+            DEFAULT_CONFIG["simplechat"]["api_base_url"], "https://openrouter.ai/api/v1"
         )
-        self.assertEqual(
-            DEFAULT_CONFIG["simplechat"]["api_model"], "MiniMaxAI/MiniMax-M2.5"
-        )
+        self.assertEqual(DEFAULT_CONFIG["simplechat"]["api_model"], "openrouter/free")
         self.assertEqual(DEFAULT_CONFIG["logging"]["log_dir"], "logs")
         self.assertEqual(DEFAULT_CONFIG["logging"]["log_file"], "chat.log")
 
@@ -34,7 +32,7 @@ class TestConfig(unittest.TestCase):
 
         config = load_config(config_path="nonexistent.toml")
         self.assertEqual(
-            config["simplechat"]["api_base_url"], "http://localhost:8000/v1"
+            config["simplechat"]["api_base_url"], "https://openrouter.ai/api/v1"
         )
         self.assertEqual(config["logging"]["log_dir"], "logs")
 
@@ -59,7 +57,7 @@ class TestConfig(unittest.TestCase):
 
             config = load_config(config_path=toml_path)
             self.assertEqual(
-                config["simplechat"]["api_base_url"], "http://localhost:8000/v1"
+                config["simplechat"]["api_base_url"], "https://openrouter.ai/api/v1"
             )
         finally:
             os.unlink(toml_path)
@@ -68,7 +66,7 @@ class TestConfig(unittest.TestCase):
         from config import load_config
 
         config = load_config(config_path="config.toml")
-        self.assertEqual(config["simplechat"]["api_model"], "MiniMaxAI/MiniMax-M2.5")
+        self.assertEqual(config["simplechat"]["api_model"], "openrouter/free")
         self.assertEqual(config["logging"]["log_dir"], "logs")
 
 

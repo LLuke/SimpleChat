@@ -21,9 +21,9 @@ APP_PORT = 5000
 BASE_URL = f"http://127.0.0.1:{APP_PORT}"
 
 API_SERVER = os.environ.get(
-    "SIMPLECHAT_API_BASE_URL", "http://localhost:8000/v1"
+    "SIMPLECHAT_API_BASE_URL", "https://openrouter.ai/api/v1"
 ).replace("/v1", "")
-API_MODEL = os.environ.get("SIMPLECHAT_API_MODEL", "MiniMaxAI/MiniMax-M2.5")
+API_MODEL = os.environ.get("SIMPLECHAT_API_MODEL", "openrouter/free")
 
 
 class TestResults:

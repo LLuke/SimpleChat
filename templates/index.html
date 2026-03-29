@@ -158,6 +158,132 @@
             margin-top: 8px;
         }
 
+        .model-details {
+            position: relative;
+            margin-top: 8px;
+        }
+
+        .model-details-btn {
+            text-align: left;
+            font-size: 12px;
+            color: #666;
+            cursor: pointer;
+            padding: 8px;
+            margin-top: 8px;
+        }
+
+        .model-details-btn:hover {
+            border-color: var(--accent);
+        }
+
+        .model-details-content {
+            display: none;
+            position: absolute;
+            bottom: 100%;
+            left: 0;
+            right: 0;
+            background: var(--surface);
+            border: 1px solid var(--code-border);
+            border-radius: 8px;
+            padding: 12px;
+            max-height: 300px;
+            overflow-y: auto;
+            z-index: 200;
+            box-shadow: 0 -4px 12px rgba(0,0,0,0.3);
+        }
+
+        .model-details-content.visible {
+            display: block;
+        }
+
+        .model-details-content pre {
+            font-size: 11px;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            margin: 0;
+        }
+
+        .model-info {
+            display: flex;
+            gap: 12px;
+            margin-bottom: 8px;
+            flex-wrap: wrap;
+        }
+
+        .model-info span {
+            background: var(--input-bg);
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 11px;
+        }
+
+        .model-info .free { color: #4ec9b0; }
+        .model-info .special { color: #ce9178; }
+        .model-info .paid { color: #f48771; }
+
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.7);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .modal-overlay.visible {
+            display: flex;
+        }
+
+        .modal-content {
+            background: var(--surface);
+            border: 1px solid var(--code-border);
+            border-radius: 8px;
+            padding: 16px;
+            max-width: 600px;
+            max-height: 80vh;
+            width: 90%;
+            overflow: auto;
+        }
+
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+            border-bottom: 1px solid var(--code-border);
+            padding-bottom: 8px;
+        }
+
+        .modal-header h3 {
+            font-size: 14px;
+            color: var(--accent);
+        }
+
+        .modal-close {
+            background: none;
+            border: none;
+            color: var(--text);
+            font-size: 20px;
+            cursor: pointer;
+            padding: 0 8px;
+        }
+
+        .modal-close:hover {
+            color: var(--accent);
+        }
+
+        .modal-body pre {
+            font-size: 11px;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            max-height: 60vh;
+            overflow: auto;
+        }
+
         #chat {
             flex: 1;
             overflow-y: auto;
@@ -399,6 +525,21 @@
             <button onclick="fetchModels()" style="width:100%;padding:8px;background:var(--input-bg);border:1px solid var(--code-border);color:var(--text);border-radius:4px;cursor:pointer;font-family:inherit;font-size:12px;">Refresh Models</button>
         </div>
         <div class="settings-error" id="settings-error"></div>
+        <div class="model-details">
+            <button class="model-details-btn" id="model-details-btn" onclick="showModelDetailsModal()" style="width:100%;padding:8px;background:var(--input-bg);border:1px solid var(--code-border);color:var(--text);border-radius:4px;cursor:pointer;font-family:inherit;font-size:12px;text-align:left;">
+                <span id="model-details-label">Select a model to see details</span>
+            </button>
+        </div>
+
+        <div class="modal-overlay" id="model-modal" onclick="closeModelModal(event)">
+            <div class="modal-content" onclick="event.stopPropagation()">
+                <div class="modal-header">
+                    <h3 id="modal-title">Model Details</h3>
+                    <button class="modal-close" onclick="closeModelModal()">&times;</button>
+                </div>
+                <div class="modal-body" id="modal-body"></div>
+            </div>
+        </div>
         <div class="settings-actions">
             <button class="settings-cancel" onclick="toggleSettings()">Cancel</button>
             <button class="settings-save" onclick="saveSettings()">Save</button>
@@ -436,6 +577,8 @@
         const settingsModel = document.getElementById('settings-model');
         const settingsError = document.getElementById('settings-error');
 
+        settingsModel.addEventListener('change', updateModelLabel);
+
         function toggleSettings() {
             if (settingsPanel.classList.contains('visible')) {
                 settingsPanel.classList.remove('visible');
@@ -464,6 +607,88 @@
             }
         }
 
+        let modelDataCache = null;
+
+        function parseModelDetails(modelItem) {
+            const id = modelItem.id || '';
+            const name = modelItem.name || id;
+            const desc = modelItem.description || '';
+            const ctx = modelItem.context_length || modelItem.top_provider?.context_length || null;
+            const modality = modelItem.architecture?.modality || modelItem.top_provider?.modality || 'unknown';
+            
+            let pricing = { prompt: null, completion: null };
+            if (modelItem.pricing) {
+                const pPrompt = parseFloat(modelItem.pricing.prompt);
+                const pCompletion = parseFloat(modelItem.pricing.completion);
+                pricing = {
+                    prompt: isNaN(pPrompt) ? null : pPrompt,
+                    completion: isNaN(pCompletion) ? null : pCompletion
+                };
+            }
+
+            return { id, name, desc, ctx, modality, pricing, raw: modelItem };
+        }
+
+        function getPriceGroup(p) {
+            if (!p) return 2;
+            const c = p.completion;
+            if (c === 0) return 0;
+            if (c < 0) return 1;
+            return 2;
+        }
+
+        function sortModels(models, rawData) {
+            const parsed = [];
+            
+            if (Array.isArray(models)) {
+                for (const m of models) {
+                    if (typeof m === 'string') {
+                        parsed.push({ id: m, name: m, desc: '', ctx: null, modality: 'unknown', pricing: { prompt: null, completion: null }, raw: { id: m } });
+                    } else if (typeof m === 'object') {
+                        parsed.push(parseModelDetails(m));
+                    }
+                }
+            }
+
+            parsed.sort((a, b) => {
+                const ga = getPriceGroup(a.pricing);
+                const gb = getPriceGroup(b.pricing);
+                if (ga !== gb) return ga - gb;
+                const nameA = a.id.toLowerCase();
+                const nameB = b.id.toLowerCase();
+                if (nameA < nameB) return -1;
+                if (nameA > nameB) return 1;
+                return 0;
+            });
+
+            return parsed;
+        }
+
+        function formatJsonTree(obj, indent = 0) {
+            const lines = [];
+            const prefix = '  '.repeat(indent);
+            if (obj === null) return 'null';
+            if (obj === undefined) return 'undefined';
+            if (typeof obj !== 'object') return JSON.stringify(obj);
+            if (Array.isArray(obj)) {
+                if (obj.length === 0) return '[]';
+                lines.push('[');
+                for (const item of obj) {
+                    lines.push(prefix + '  ' + formatJsonTree(item, indent + 1));
+                }
+                lines.push(prefix + ']');
+                return lines.join('\n');
+            }
+            const keys = Object.keys(obj);
+            if (keys.length === 0) return '{}';
+            lines.push('{');
+            for (const key of keys) {
+                lines.push(prefix + '  "' + key + '": ' + formatJsonTree(obj[key], indent + 1));
+            }
+            lines.push(prefix + '}');
+            return lines.join('\n');
+        }
+
         async function fetchModels() {
             const url = settingsUrl.value.trim();
             if (!url) {
@@ -475,24 +700,129 @@
                 const key = settingsKey.value;
                 const resp = await fetch(`/models?url=${encodeURIComponent(url)}&key=${encodeURIComponent(key)}`);
                 const data = await resp.json();
-                if (data.models) {
+                const selectedModel = settingsModel.value;
+                if (data.response && data.response.data) {
+                    modelDataCache = data.response;
+                    const sorted = sortModels(data.response.data);
                     settingsModel.innerHTML = '<option value="">Select a model...</option>';
-                    for (const model of data.models) {
+                    for (const m of sorted) {
                         const opt = document.createElement('option');
-                        opt.value = model;
-                        opt.textContent = model;
+                        opt.value = m.id;
+                        let display = m.id;
+                        if (m.pricing && m.pricing.completion !== null && m.pricing.completion !== undefined) {
+                            if (m.pricing.completion === 0) display = '★ ' + m.id + ' (FREE)';
+                            else if (m.pricing.completion < 0) display = '☆ ' + m.id + ' (SPECIAL)';
+                            else display = m.id + ' ($' + (m.pricing.completion * 1000000).toFixed(2) + '/M)';
+                        }
+                        opt.textContent = display;
+                        opt.dataset.json = JSON.stringify(m.raw);
                         settingsModel.appendChild(opt);
                     }
                     settingsError.textContent = '';
-                    if (settingsModel.options.length > 1) {
-                        settingsModel.selectedIndex = 0;
+                } else if (data.models) {
+                    const sorted = sortModels(data.models);
+                    settingsModel.innerHTML = '<option value="">Select a model...</option>';
+                    for (const m of sorted) {
+                        const opt = document.createElement('option');
+                        opt.value = m.id;
+                        let display = m.id;
+                        if (m.pricing && m.pricing.completion !== null && m.pricing.completion !== undefined) {
+                            if (m.pricing.completion === 0) display = '★ ' + m.id + ' (FREE)';
+                            else if (m.pricing.completion < 0) display = '☆ ' + m.id + ' (SPECIAL)';
+                            else display = m.id + ' ($' + (m.pricing.completion * 1000000).toFixed(2) + '/M)';
+                        }
+                        opt.textContent = display;
+                        opt.dataset.json = JSON.stringify(m.raw);
+                        settingsModel.appendChild(opt);
                     }
+                    settingsError.textContent = '';
                 } else {
                     settingsError.textContent = data.error || 'Failed to load models';
+                }
+                if (selectedModel && settingsModel.querySelector('option[value="' + selectedModel + '"]')) {
+                    settingsModel.value = selectedModel;
+                    updateModelLabel();
                 }
             } catch (e) {
                 settingsError.textContent = 'Error: ' + e.message;
             }
+        }
+
+        function updateModelLabel() {
+            const selected = settingsModel.options[settingsModel.selectedIndex];
+            const label = document.getElementById('model-details-label');
+            if (!selected || !selected.value) {
+                label.textContent = 'Select a model to see details';
+                label.style.color = '';
+                return;
+            }
+            try {
+                const raw = selected.dataset.json ? JSON.parse(selected.dataset.json) : { id: selected.value };
+                const parsed = parseModelDetails(raw);
+                let text = '';
+                let colorClass = '';
+                if (parsed.modality && parsed.modality !== 'unknown') text += parsed.modality;
+                if (parsed.ctx) text += (text ? ' | ' : '') + 'ctx: ' + parsed.ctx.toLocaleString();
+                if (parsed.pricing) {
+                    const p = parsed.pricing;
+                    if (p.completion === 0) {
+                        text += (text ? ' | ' : '') + 'FREE';
+                        colorClass = '#4ec9b0';
+                    } else if (p.completion < 0) {
+                        text += (text ? ' | ' : '') + 'SPECIAL';
+                        colorClass = '#ce9178';
+                    } else if (p.completion) {
+                        text += (text ? ' | ' : '') + '$' + (p.completion * 1000000).toFixed(2) + '/M';
+                        colorClass = '#f48771';
+                    }
+                }
+                label.textContent = text || 'Click to see details';
+                label.style.color = colorClass || '';
+            } catch (e) {
+                label.textContent = 'Click to see details';
+                label.style.color = '';
+            }
+        }
+
+        function showModelDetailsModal() {
+            const selected = settingsModel.options[settingsModel.selectedIndex];
+            const modal = document.getElementById('model-modal');
+            const modalBody = document.getElementById('modal-body');
+            const modalTitle = document.getElementById('modal-title');
+            
+            if (!selected || !selected.value) {
+                modalTitle.textContent = 'No Model Selected';
+                modalBody.innerHTML = '<pre>Please select a model first</pre>';
+                modal.classList.add('visible');
+                return;
+            }
+            
+            try {
+                const raw = selected.dataset.json ? JSON.parse(selected.dataset.json) : { id: selected.value };
+                const parsed = parseModelDetails(raw);
+                modalTitle.textContent = parsed.id;
+                
+                let infoHtml = '<div class="model-info">';
+                if (parsed.ctx) infoHtml += `<span>ctx: ${parsed.ctx.toLocaleString()}</span>`;
+                if (parsed.modality) infoHtml += `<span>${parsed.modality}</span>`;
+                if (parsed.pricing) {
+                    const p = parsed.pricing;
+                    if (p.completion === 0) infoHtml += '<span class="free">FREE</span>';
+                    else if (p.completion < 0) infoHtml += '<span class="special">SPECIAL</span>';
+                    else if (p.completion) infoHtml += `<span class="paid">$${(p.completion * 1000000).toFixed(2)}/M</span>`;
+                }
+                infoHtml += '</div>';
+                modalBody.innerHTML = infoHtml + '<pre>' + formatJsonTree(raw) + '</pre>';
+            } catch (e) {
+                modalTitle.textContent = 'Error';
+                modalBody.innerHTML = '<pre>Unable to parse model details</pre>';
+            }
+            modal.classList.add('visible');
+        }
+
+        function closeModelModal(event) {
+            if (event && event.target !== event.currentTarget) return;
+            document.getElementById('model-modal').classList.remove('visible');
         }
 
         async function saveSettings() {
@@ -582,9 +912,7 @@
                 const res = await fetch(baseUrl + '/v1/models', { method: 'GET' });
                 if (res.ok) {
                     const data = await res.json();
-                    if (data.data && data.data.length > 0) {
-                        currentModel = data.data[0].id;
-                    }
+                    const modelCount = data.data ? data.data.length : 0;
                     statusEl.textContent = `Ready (${currentModel})`;
                     statusEl.style.color = '#4ec9b0';
                 } else {
@@ -751,11 +1079,21 @@
                 });
                 
                 statusEl.textContent = `Ready${responseModel ? ' (' + responseModel + ')' : ''}`;
+                statusEl.style.color = '#4ec9b0';
             } catch (e) {
                 console.error('[SimpleChat] Fetch error:', e);
                 removeLoading(loading);
-                addMessage('assistant', '', true, e.message);
-                statusEl.textContent = 'Error: ' + e.message;
+                let errorMsg = e.message;
+                let rateLimited = errorMsg.includes('429');
+                if (rateLimited) {
+                    errorMsg = 'Rate Limited (429)';
+                    statusEl.textContent = 'Rate Limited';
+                    statusEl.style.color = '#ce9178';
+                } else {
+                    statusEl.textContent = 'Error: ' + errorMsg;
+                    statusEl.style.color = '#f48771';
+                }
+                addMessage('assistant', '', true, errorMsg);
             }
 
             sendBtn.disabled = false;

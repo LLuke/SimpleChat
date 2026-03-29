@@ -18,8 +18,8 @@ All settings are configured in `config.toml`:
 environ_override = true
 
 [simplechat]
-api_base_url = "http://localhost:8000/v1"
-api_model = "MiniMaxAI/MiniMax-M2.5"
+api_base_url = "https://openrouter.ai/api/v1"
+api_model = "openrouter/free"
 api_key = "[NONE]"
 
 [logging]
@@ -37,8 +37,8 @@ When `environ_override = true` (default), these env vars override config.toml va
 
 | Variable | Section | Default |
 |----------|---------|---------|
-| SIMPLECHAT_API_BASE_URL | simplechat | http://localhost:8000/v1 |
-| SIMPLECHAT_API_MODEL | simplechat | MiniMaxAI/MiniMax-M2.5 |
+| SIMPLECHAT_API_BASE_URL | simplechat | https://openrouter.ai/api/v1 |
+| SIMPLECHAT_API_MODEL | simplechat | openrouter/free |
 | SIMPLECHAT_API_KEY | simplechat | [NONE] |
 | LOGGING_LOG_DIR | logging | logs |
 | LOGGING_LOG_FILE | logging | chat.log |
@@ -123,3 +123,10 @@ When the log file exceeds `max_size_mb` (default 4MB), it is automatically rotat
 - [x] Configurable via config.toml
 - [x] Environment variables override config (when enabled)
 - [x] No external JS dependencies (only vanilla JS)
+
+## TODO
+
+### Make supported_parameters editable
+- [ ] Add UI to edit model parameters (temperature, max_tokens, etc.)
+- [ ] Update app.py to send selected parameters with each request
+- [ ] Store parameter preferences per-model or globally

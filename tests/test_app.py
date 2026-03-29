@@ -27,11 +27,11 @@ class TestIndexRoute(unittest.TestCase):
 
     def test_index_contains_api_base(self):
         response = self.client.get("/")
-        self.assertIn(b"http://localhost:8000/v1", response.data)
+        self.assertIn(b"https://openrouter.ai/api/v1", response.data)
 
     def test_index_contains_api_model(self):
         response = self.client.get("/")
-        self.assertIn(b"MiniMaxAI/MiniMax-M2.5", response.data)
+        self.assertIn(b"openrouter/free", response.data)
 
 
 class TestChatRoute(unittest.TestCase):
@@ -439,9 +439,9 @@ class TestEnvironmentVariables(unittest.TestCase):
         from config import CONFIG
 
         self.assertEqual(
-            CONFIG["simplechat"]["api_base_url"], "http://localhost:8000/v1"
+            CONFIG["simplechat"]["api_base_url"], "https://openrouter.ai/api/v1"
         )
-        self.assertEqual(CONFIG["simplechat"]["api_model"], "MiniMaxAI/MiniMax-M2.5")
+        self.assertEqual(CONFIG["simplechat"]["api_model"], "openrouter/free")
 
 
 if __name__ == "__main__":

@@ -331,22 +331,24 @@ def list_models():
         )
         if resp.status_code == 200:
             data = resp.json()
-            models = []
+            full_models = []
+            model_ids = []
             if "data" in data:
                 for item in data["data"]:
                     if isinstance(item, dict) and "id" in item:
-                        models.append(item["id"])
-            print(f"[SimpleChat] Found {len(models)} models: {models}")
+                        model_ids.append(item["id"])
+                        full_models.append(item)
+            print(f"[SimpleChat] Found {len(model_ids)} models: {model_ids}")
             log_json(
                 {
                     "type": "models",
                     "action": "success",
-                    "count": len(models),
-                    "models": models,
+                    "count": len(model_ids),
+                    "models": model_ids,
                     "response": data,
                 }
             )
-            return json.dumps({"models": models})
+            return json.dumps({"models": model_ids, "response": {"data": full_models}})
         else:
             print(f"[SimpleChat] Failed to fetch models: HTTP {resp.status_code}")
             log_json({"type": "models", "action": "error", "status": resp.status_code})

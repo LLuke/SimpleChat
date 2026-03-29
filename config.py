@@ -30,8 +30,8 @@ DEFAULT_CONFIG = {
         "environ_override": True,
     },
     "simplechat": {
-        "api_base_url": "http://localhost:8000/v1",
-        "api_model": "MiniMaxAI/MiniMax-M2.5",
+        "api_base_url": "https://openrouter.ai/api/v1",
+        "api_model": "openrouter/free",
         "api_key": "[NONE]",
     },
     "logging": {
