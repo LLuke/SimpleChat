@@ -80,6 +80,84 @@
             background: var(--code-border);
         }
 
+        #settings-panel {
+            position: absolute;
+            top: 50px;
+            right: 16px;
+            background: var(--surface);
+            border: 1px solid var(--code-border);
+            border-radius: 8px;
+            padding: 16px;
+            width: 320px;
+            z-index: 100;
+            display: none;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+
+        #settings-panel.visible {
+            display: block;
+        }
+
+        .settings-row {
+            margin-bottom: 12px;
+        }
+
+        .settings-row label {
+            display: block;
+            font-size: 11px;
+            color: #888;
+            margin-bottom: 4px;
+        }
+
+        .settings-row input, .settings-row select {
+            width: 100%;
+            background: var(--input-bg);
+            border: 1px solid var(--code-border);
+            color: var(--text);
+            padding: 8px;
+            font-family: inherit;
+            font-size: 13px;
+            border-radius: 4px;
+        }
+
+        .settings-row input:focus, .settings-row select:focus {
+            outline: none;
+            border-color: var(--accent);
+        }
+
+        .settings-actions {
+            display: flex;
+            gap: 8px;
+            margin-top: 12px;
+        }
+
+        .settings-actions button {
+            flex: 1;
+            padding: 8px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 12px;
+        }
+
+        .settings-save {
+            background: var(--accent);
+            border: none;
+            color: #fff;
+        }
+
+        .settings-cancel {
+            background: transparent;
+            border: 1px solid var(--code-border);
+            color: var(--text);
+        }
+
+        .settings-error {
+            color: #f48771;
+            font-size: 11px;
+            margin-top: 8px;
+        }
+
         #chat {
             flex: 1;
             overflow-y: auto;
@@ -296,8 +374,36 @@
             <h1>SimpleChat</h1>
             <span id="status" style="font-size: 11px; color: #666;"></span>
         </div>
-        <button onclick="clearChat()">Clear</button>
+        <div>
+            <button onclick="clearChat()">Clear</button>
+            <button onclick="toggleSettings()">Settings</button>
+        </div>
     </header>
+
+    <div id="settings-panel">
+        <div class="settings-row">
+            <label>API Base URL</label>
+            <input type="text" id="settings-url" placeholder="http://server:8000/v1">
+        </div>
+        <div class="settings-row">
+            <label>API Key</label>
+            <input type="password" id="settings-key" placeholder="Enter API key">
+        </div>
+        <div class="settings-row">
+            <label>Model</label>
+            <select id="settings-model">
+                <option value="">Select a model...</option>
+            </select>
+        </div>
+        <div class="settings-row">
+            <button onclick="fetchModels()" style="width:100%;padding:8px;background:var(--input-bg);border:1px solid var(--code-border);color:var(--text);border-radius:4px;cursor:pointer;font-family:inherit;font-size:12px;">Refresh Models</button>
+        </div>
+        <div class="settings-error" id="settings-error"></div>
+        <div class="settings-actions">
+            <button class="settings-cancel" onclick="toggleSettings()">Cancel</button>
+            <button class="settings-save" onclick="saveSettings()">Save</button>
+        </div>
+    </div>
 
     <div id="chat">
         <div class="empty-state">Start chat...</div>
@@ -323,6 +429,106 @@
             'g'
         );
         const NBSP_REGEX = /\u00A0/g;
+
+        const settingsPanel = document.getElementById('settings-panel');
+        const settingsUrl = document.getElementById('settings-url');
+        const settingsKey = document.getElementById('settings-key');
+        const settingsModel = document.getElementById('settings-model');
+        const settingsError = document.getElementById('settings-error');
+
+        function toggleSettings() {
+            if (settingsPanel.classList.contains('visible')) {
+                settingsPanel.classList.remove('visible');
+            } else {
+                loadConfig();
+                settingsPanel.classList.add('visible');
+            }
+        }
+
+        async function loadConfig() {
+            try {
+                const resp = await fetch('/config');
+                const data = await resp.json();
+                settingsUrl.value = data.api_base_url || '';
+                settingsModel.innerHTML = '<option value="">Select a model...</option>';
+                if (data.api_model) {
+                    const opt = document.createElement('option');
+                    opt.value = data.api_model;
+                    opt.textContent = data.api_model;
+                    settingsModel.appendChild(opt);
+                    settingsModel.value = data.api_model;
+                }
+                await fetchModels();
+            } catch (e) {
+                console.error('Failed to load config:', e);
+            }
+        }
+
+        async function fetchModels() {
+            const url = settingsUrl.value.trim();
+            if (!url) {
+                settingsError.textContent = 'Enter API URL first';
+                return;
+            }
+            settingsError.textContent = 'Loading models...';
+            try {
+                const key = settingsKey.value;
+                const resp = await fetch(`/models?url=${encodeURIComponent(url)}&key=${encodeURIComponent(key)}`);
+                const data = await resp.json();
+                if (data.models) {
+                    settingsModel.innerHTML = '<option value="">Select a model...</option>';
+                    for (const model of data.models) {
+                        const opt = document.createElement('option');
+                        opt.value = model;
+                        opt.textContent = model;
+                        settingsModel.appendChild(opt);
+                    }
+                    settingsError.textContent = '';
+                    if (settingsModel.options.length > 1) {
+                        settingsModel.selectedIndex = 0;
+                    }
+                } else {
+                    settingsError.textContent = data.error || 'Failed to load models';
+                }
+            } catch (e) {
+                settingsError.textContent = 'Error: ' + e.message;
+            }
+        }
+
+        async function saveSettings() {
+            const url = settingsUrl.value.trim();
+            const key = settingsKey.value;
+            const model = settingsModel.value;
+
+            if (!url) {
+                settingsError.textContent = 'API URL is required';
+                return;
+            }
+
+            try {
+                const resp = await fetch('/config', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        api_base_url: url,
+                        api_key: key,
+                        api_model: model
+                    })
+                });
+                const data = await resp.json();
+                if (data.success) {
+                    statusEl.textContent = `API: ${url} / ${data.api_model}`;
+                    currentModel = data.api_model;
+                    toggleSettings();
+                    messages = [];
+                    chat.innerHTML = '<div class="empty-state">Start chat...</div>';
+                } else {
+                    settingsError.textContent = data.error || 'Failed to save';
+                }
+            } catch (e) {
+                settingsError.textContent = 'Error: ' + e.message;
+            }
+        }
 
         function sanitizeUnicode(text) {
             if (!text) return '';

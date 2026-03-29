@@ -23,9 +23,48 @@ from config import CONFIG
 
 # Configuration: defaults -> config.toml -> environment variables
 # Environment variable overrides only apply when environ_override=true in config.toml
-API_BASE_URL = CONFIG["simplechat"]["api_base_url"]
-API_MODEL = CONFIG["simplechat"]["api_model"]
-API_KEY = CONFIG["simplechat"]["api_key"]
+_api_base_url = CONFIG["simplechat"]["api_base_url"]
+_api_model = CONFIG["simplechat"]["api_model"]
+_api_key = CONFIG["simplechat"]["api_key"]
+
+
+def get_api_base_url():
+    return _api_base_url
+
+
+def get_api_model():
+    return _api_model
+
+
+def get_api_key():
+    return _api_key
+
+
+def set_api_base_url(url):
+    global _api_base_url
+    if url and isinstance(url, str):
+        url = url.strip()
+        if url.startswith("http://") or url.startswith("https://"):
+            _api_base_url = url.rstrip("/")
+            return True
+    return False
+
+
+def set_api_key(key):
+    global _api_key
+    if key and isinstance(key, str):
+        _api_key = key.strip()
+        return True
+    return False
+
+
+def set_api_model(model):
+    global _api_model
+    if model and isinstance(model, str):
+        _api_model = model.strip()
+        return True
+    return False
+
 
 LOG_DIR = CONFIG["logging"]["log_dir"]
 LOG_FILE = CONFIG["logging"]["log_file"]
@@ -50,12 +89,12 @@ def rotate_log_if_needed():
 
 app = Flask(__name__)
 
-print(f"[SimpleChat] API_BASE_URL: {API_BASE_URL}")
-print(f"[SimpleChat] API_MODEL: {API_MODEL}")
+print(f"[SimpleChat] API_BASE_URL: {get_api_base_url()}")
+print(f"[SimpleChat] API_MODEL: {get_api_model()}")
 print(
-    f"[SimpleChat] API_KEY: {API_KEY[:10]}..."
-    if len(API_KEY) > 10
-    else f"[SimpleChat] API_KEY: {API_KEY}"
+    f"[SimpleChat] API_KEY: {get_api_key()[:10]}..."
+    if len(get_api_key()) > 10
+    else f"[SimpleChat] API_KEY: {get_api_key()}"
 )
 print(f"[SimpleChat] Logging to: {LOG_PATH}")
 
@@ -69,7 +108,9 @@ def log_json(data):
 
 @app.route("/")
 def index():
-    return render_template("index.html", api_base=API_BASE_URL, api_model=API_MODEL)
+    return render_template(
+        "index.html", api_base=get_api_base_url(), api_model=get_api_model()
+    )
 
 
 @app.route("/chat", methods=["POST"])
@@ -85,27 +126,29 @@ def chat():
         )
 
     headers = {
-        "Authorization": f"Bearer {API_KEY}",
+        "Authorization": f"Bearer {get_api_key()}",
         "Content-Type": "application/json",
     }
 
     payload = {
-        "model": API_MODEL,
+        "model": get_api_model(),
         "messages": messages,
         "stream": True,
     }
 
     def generate():
         try:
-            print(f"[SimpleChat] Sending request to {API_BASE_URL}/chat/completions")
             print(
-                f"[SimpleChat] Payload: model={API_MODEL}, messages_count={len(messages)}"
+                f"[SimpleChat] Sending request to {get_api_base_url()}/chat/completions"
+            )
+            print(
+                f"[SimpleChat] Payload: model={get_api_model()}, messages_count={len(messages)}"
             )
 
             log_json(
                 {
                     "type": "request",
-                    "url": f"{API_BASE_URL}/chat/completions",
+                    "url": f"{get_api_base_url()}/chat/completions",
                     "headers": {
                         k: v if k != "Authorization" else "[REDACTED]"
                         for k, v in headers.items()
@@ -115,7 +158,7 @@ def chat():
             )
 
             resp = requests.post(
-                f"{API_BASE_URL}/chat/completions",
+                f"{get_api_base_url()}/chat/completions",
                 headers=headers,
                 json=payload,
                 stream=True,
@@ -132,7 +175,11 @@ def chat():
             )
 
             log_json(
-                {"type": "start", "model": API_MODEL, "messages_count": len(messages)}
+                {
+                    "type": "start",
+                    "model": get_api_model(),
+                    "messages_count": len(messages),
+                }
             )
             resp.raise_for_status()
             chunk_count = 0
@@ -152,9 +199,9 @@ def chat():
             print(f"[SimpleChat] Stream complete, total chunks: {chunk_count}")
         except requests.exceptions.ConnectionError as e:
             print(f"[SimpleChat] ERROR: Connection failed - {e}")
-            print(f"[SimpleChat] ERROR: Could not connect to {API_BASE_URL}")
+            print(f"[SimpleChat] ERROR: Could not connect to {get_api_base_url()}")
             log_json({"type": "error", "error": "Connection failed", "detail": str(e)})
-            yield f'data: {{"error": "Connection failed: {API_BASE_URL} - {str(e)}"}}\n\n'
+            yield f'data: {{"error": "Connection failed: {get_api_base_url()} - {str(e)}"}}\n\n'
         except requests.exceptions.Timeout as e:
             print(f"[SimpleChat] ERROR: Timeout - {e}")
             log_json({"type": "error", "error": "Timeout", "detail": str(e)})
@@ -185,6 +232,133 @@ def chat():
             "Connection": "keep-alive",
         },
     )
+
+
+def validate_api_url(url):
+    if not url or not isinstance(url, str):
+        return False, "URL is required"
+    url = url.strip()
+    if not url.startswith("http://") and not url.startswith("https://"):
+        return False, "URL must start with http:// or https://"
+    if len(url) > 500:
+        return False, "URL too long"
+    return True, url.rstrip("/")
+
+
+@app.route("/config", methods=["GET"])
+def get_config():
+    return json.dumps(
+        {
+            "api_base_url": get_api_base_url(),
+            "api_model": get_api_model(),
+        }
+    )
+
+
+@app.route("/config", methods=["POST"])
+def set_config():
+    data = request.json
+    result = {"success": False, "error": "Invalid request"}
+
+    if not data:
+        return json.dumps(result), 400
+
+    if "api_base_url" in data:
+        valid, url = validate_api_url(data["api_base_url"])
+        if not valid:
+            result["error"] = url
+            return json.dumps(result), 400
+        if not set_api_base_url(url):
+            result["error"] = "Failed to set API URL"
+            return json.dumps(result), 500
+        result["api_base_url"] = get_api_base_url()
+        print(f"[SimpleChat] Config updated: api_base_url={url}")
+        log_json({"type": "config", "action": "set_api_base_url", "url": url})
+
+    if "api_key" in data:
+        key = data["api_key"]
+        if key and isinstance(key, str) and len(key) <= 500:
+            if not set_api_key(key):
+                result["error"] = "Failed to set API key"
+                return json.dumps(result), 500
+            print(f"[SimpleChat] Config updated: api_key={key[:10]}...")
+            log_json({"type": "config", "action": "set_api_key"})
+        else:
+            result["error"] = "Invalid API key"
+            return json.dumps(result), 400
+
+    if "api_model" in data:
+        model = data["api_model"]
+        if model and isinstance(model, str) and len(model) <= 200:
+            if not set_api_model(model):
+                result["error"] = "Failed to set API model"
+                return json.dumps(result), 500
+            print(f"[SimpleChat] Config updated: api_model={model}")
+            log_json({"type": "config", "action": "set_api_model", "model": model})
+        else:
+            result["error"] = "Invalid API model"
+            return json.dumps(result), 400
+
+    result["success"] = True
+    result["api_model"] = get_api_model()
+    return json.dumps(result)
+
+
+@app.route("/models", methods=["GET"])
+def list_models():
+    url = request.args.get("url", "").strip()
+    if not url:
+        url = get_api_base_url()
+
+    valid, validated_url = validate_api_url(url)
+    if not valid:
+        return json.dumps({"error": validated_url}), 400
+
+    key = request.args.get("key", "").strip()
+    if not key:
+        key = get_api_key()
+
+    print(f"[SimpleChat] Fetching models from {validated_url}/models")
+    log_json({"type": "models", "action": "fetch", "url": validated_url})
+
+    try:
+        resp = requests.get(
+            f"{validated_url}/models",
+            headers={"Authorization": f"Bearer {key}"}
+            if key and key != "[NONE]"
+            else {},
+            timeout=10,
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            models = []
+            if "data" in data:
+                for item in data["data"]:
+                    if isinstance(item, dict) and "id" in item:
+                        models.append(item["id"])
+            print(f"[SimpleChat] Found {len(models)} models: {models}")
+            log_json(
+                {
+                    "type": "models",
+                    "action": "success",
+                    "count": len(models),
+                    "models": models,
+                    "response": data,
+                }
+            )
+            return json.dumps({"models": models})
+        else:
+            print(f"[SimpleChat] Failed to fetch models: HTTP {resp.status_code}")
+            log_json({"type": "models", "action": "error", "status": resp.status_code})
+            return json.dumps({"error": f"HTTP {resp.status_code}"}), resp.status_code
+    except requests.exceptions.Timeout:
+        print(f"[SimpleChat] Model fetch timeout")
+        log_json({"type": "models", "action": "error", "detail": "timeout"})
+        return json.dumps({"error": "Request timeout"}), 504
+    except Exception as e:
+        print(f"[SimpleChat] Model fetch error: {e}")
+        log_json({"type": "models", "action": "error", "detail": str(e)})
+        return json.dumps({"error": str(e)}), 500
 
 
 if __name__ == "__main__":
